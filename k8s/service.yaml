@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: focusflow
+  namespace: focusflow
+  labels:
+    app: focusflow
+spec:
+  # NodePort so the app is reachable from the host on a local kind/Minikube cluster.
+  type: NodePort
+  selector:
+    app: focusflow
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080

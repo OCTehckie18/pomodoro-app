@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+backend/tests
+frontend/src/**/*.test.ts
+frontend/src/**/*.test.tsx
+.git
+.github
+docs
+k8s
+monitoring
+docker-compose.yml
+*.md
+.env

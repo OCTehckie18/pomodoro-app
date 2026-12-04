@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: focusflow
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+# The image name/tag is the only thing that changes per deploy. CI runs:
+#   kustomize edit set image focusflow=ghcr.io/<owner>/focusflow:<git-sha>
+images:
+  - name: focusflow
+    newName: focusflow
+    newTag: local

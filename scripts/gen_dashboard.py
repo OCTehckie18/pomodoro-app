@@ -1,0 +1,144 @@
+"""Generates monitoring/grafana/dashboards/focusflow.json.
+Run: python scripts/gen_dashboard.py
+Container queries match both docker-compose (label name=focusflow-app) and Kubernetes
+(namespace=focusflow, container=focusflow) so one dashboard works in both places."""
+
+import json
+from pathlib import Path
+
+DS = {"type": "prometheus", "uid": "prometheus"}
+
+CPU_SEL_DOCKER = 'container_cpu_usage_seconds_total{name="focusflow-app"}'
+CPU_SEL_K8S = 'container_cpu_usage_seconds_total{namespace="focusflow",container="focusflow"}'
+MEM_DOCKER = 'container_memory_working_set_bytes{name="focusflow-app"}'
+MEM_K8S = 'container_memory_working_set_bytes{namespace="focusflow",container="focusflow"}'
+
+_id = 0
+
+
+def panel(kind, title, exprs, x, y, w, h, unit=None, legend=None, extra=None):
+    global _id
+    _id += 1
+    p = {
+        "id": _id,
+        "type": kind,
+        "title": title,
+        "datasource": DS,
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "targets": [
+            {"datasource": DS, "expr": e, "refId": chr(65 + i), "legendFormat": (legend or [""] * 9)[i]}
+            for i, e in enumerate(exprs)
+        ],
+        "fieldConfig": {"defaults": {"unit": unit or "short"}, "overrides": []},
+        "options": {},
+    }
+    if extra:
+        for k, v in extra.items():
+            p[k] = {**p.get(k, {}), **v} if isinstance(v, dict) else v
+    return p
+
+
+def stat(title, expr, x, unit=None, thresholds=None, mappings=None):
+    d = {}
+    if thresholds:
+        d["thresholds"] = {"mode": "absolute", "steps": thresholds}
+    if mappings:
+        d["mappings"] = mappings
+    p = panel("stat", title, [expr], x, 0, 4, 4, unit)
+    p["fieldConfig"]["defaults"].update(d)
+    p["options"] = {"colorMode": "background", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    return p
+
+
+panels = [
+    stat(
+        "App health",
+        'min(up{job="focusflow"})',
+        0,
+        thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 1}],
+        mappings=[{"type": "value", "options": {"0": {"text": "DOWN"}, "1": {"text": "UP"}}}],
+    ),
+    stat("Uptime", "max(focusflow_uptime_seconds)", 4, unit="s"),
+    stat("Total requests", "sum(http_requests_total)", 8),
+    stat(
+        "Error rate (5xx)",
+        'sum(rate(http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 0.001)',
+        12,
+        unit="percentunit",
+        thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 0.01}, {"color": "red", "value": 0.05}],
+    ),
+    stat("Pomodoros completed", "sum(focusflow_pomodoros_completed_total)", 16),
+    stat("Replicas up", 'count(up{job="focusflow"} == 1)', 20),
+    panel(
+        "timeseries",
+        "Request rate by path (req/s)",
+        ["sum by (path) (rate(http_requests_total[1m]))"],
+        0, 4, 12, 8, unit="reqps", legend=["{{path}}"],
+    ),
+    panel(
+        "timeseries",
+        "Requests by status code (req/s)",
+        ["sum by (status) (rate(http_requests_total[1m]))"],
+        12, 4, 12, 8, unit="reqps", legend=["{{status}}"],
+    ),
+    panel(
+        "timeseries",
+        "Request duration (p50 / p95 / p99)",
+        [
+            f"histogram_quantile({q}, sum by (le) (rate(http_request_duration_seconds_bucket[1m])))"
+            for q in (0.5, 0.95, 0.99)
+        ],
+        0, 12, 12, 8, unit="s", legend=["p50", "p95", "p99"],
+    ),
+    panel(
+        "timeseries",
+        "Error rate (%)",
+        ['sum(rate(http_requests_total{status=~"5.."}[1m])) / clamp_min(sum(rate(http_requests_total[1m])), 0.001)'],
+        12, 12, 12, 8, unit="percentunit", legend=["5xx ratio"],
+    ),
+    panel(
+        "timeseries",
+        "CPU usage (cores)",
+        [
+            'sum(rate(process_cpu_seconds_total{job="focusflow"}[1m]))',
+            f"sum(rate({CPU_SEL_DOCKER}[1m])) or sum(rate({CPU_SEL_K8S}[1m]))",
+        ],
+        0, 20, 12, 8, unit="short", legend=["app process", "container (cAdvisor)"],
+    ),
+    panel(
+        "timeseries",
+        "Memory usage",
+        [
+            'sum(process_resident_memory_bytes{job="focusflow"})',
+            f"sum({MEM_DOCKER}) or sum({MEM_K8S})",
+        ],
+        12, 20, 12, 8, unit="bytes", legend=["app process (RSS)", "container (cAdvisor)"],
+    ),
+]
+
+dashboard = {
+    "uid": "focusflow-overview",
+    "title": "FocusFlow Overview",
+    "tags": ["focusflow"],
+    "timezone": "browser",
+    "schemaVersion": 39,
+    "version": 1,
+    "refresh": "5s",
+    "time": {"from": "now-15m", "to": "now"},
+    "panels": panels,
+}
+
+out = Path(__file__).resolve().parent.parent / "monitoring" / "grafana" / "dashboards" / "focusflow.json"
+out.write_text(json.dumps(dashboard, indent=2), encoding="utf-8")
+print("wrote", out)
+
+# Also emit the dashboard as a Kubernetes ConfigMap so Grafana in the cluster can mount it.
+indented = "\n".join("    " + line for line in json.dumps(dashboard, indent=2).splitlines())
+cm = (
+    "# GENERATED by scripts/gen_dashboard.py - do not edit by hand.\n"
+    "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: grafana-dashboards\n  namespace: monitoring\n"
+    "data:\n  focusflow.json: |\n" + indented + "\n"
+)
+k8s_out = out.parent.parent.parent.parent / "k8s" / "monitoring" / "grafana-dashboard.yaml"
+k8s_out.write_text(cm, encoding="utf-8")
+print("wrote", k8s_out)

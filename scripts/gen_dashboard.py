@@ -68,7 +68,7 @@ panels = [
         thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 0.01}, {"color": "red", "value": 0.05}],
     ),
     stat("Pomodoros completed", "sum(focusflow_pomodoros_completed_total)", 16),
-    stat("Replicas up", 'count(up{job="focusflow"} == 1)', 20),
+    stat("Replicas up", 'sum(up{job="focusflow"})', 20),
     panel(
         "timeseries",
         "Request rate by path (req/s)",

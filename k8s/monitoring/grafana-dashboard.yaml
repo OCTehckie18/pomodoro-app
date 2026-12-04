@@ -289,7 +289,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "count(up{job=\"focusflow\"} == 1)",
+              "expr": "sum(up{job=\"focusflow\"})",
               "refId": "A",
               "legendFormat": ""
             }

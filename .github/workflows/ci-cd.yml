@@ -118,7 +118,7 @@ jobs:
       - name: Load image and apply manifests
         run: |
           kind load docker-image focusflow:ci --name ci
-          ./scripts/set-image.sh focusflow ci
+          bash scripts/set-image.sh focusflow ci
           kubectl apply -k k8s
       - name: Wait for rollout (readiness probes must pass)
         run: kubectl -n focusflow rollout status deploy/focusflow --timeout=180s
@@ -192,7 +192,7 @@ jobs:
           kubectl get nodes
       - name: Set the new image tag
         if: env.HAS_KUBECONFIG == 'true'
-        run: ./scripts/set-image.sh ${{ needs.publish.outputs.image }} ${{ needs.publish.outputs.tag }}
+        run: bash scripts/set-image.sh ${{ needs.publish.outputs.image }} ${{ needs.publish.outputs.tag }}
       - name: Apply manifests and wait for rollout
         if: env.HAS_KUBECONFIG == 'true'
         run: |
